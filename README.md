@@ -4,7 +4,7 @@ Stata code for the analyses reported in the article of the same title (Muñoz-Ca
 
 ## Data
 
-The study uses the 2023 and 2024 ESO Data Collaborative research data sets, which are not included in this repository. They are available from ESO under a data use agreement. The code expects these files in `Data/`, where `YYYY` is 2023 or 2024:
+The study uses the 2023 and 2024 ESO Data Collaborative research data sets, which are not included in this repository. The authors are not permitted to share these data. They are available only to reviewers who request them from ESO. The code expects these files in `Data/`, where `YYYY` is 2023 or 2024:
 
 - `YYYY_ESO_Patient.dta`, `YYYY_ESO_Narrative.dta`, `YYYY_ESO_Narrative_SecondaryImpressions.dta`, `YYYY_ESO_Incident_v3.dta`, `YYYY_ESO_FC_Other_v2.dta`
 - `YYYY_ESO_MCDR2026.csv` (March of Dimes maternity care access of the county of the incident)
