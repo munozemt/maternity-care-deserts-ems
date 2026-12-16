@@ -1,6 +1,6 @@
 * 1_sample.do
 * Builds the analytic file of pregnant and comparison transports, ESO 2023 and 2024.
-* Output: work/analytic.dta, work/flow.dta, work/excluded.dta
+* Output: work/analytic.dta, work/pool.dta, work/flow.dta, work/excluded.dta
 
 clear all
 set more off
@@ -10,7 +10,7 @@ set varabbrev off
 * Set root to the project folder that contains Data/ and Desert/
 global root "/path/to/project"
 global data "$root/Data"
-global v2   "$root/Desert/v2"
+global v2   "$root/Desert"
 capture mkdir "$v2/work"
 capture mkdir "$v2/logs"
 capture mkdir "$v2/results"
@@ -46,13 +46,14 @@ local svi_2024 "2024_ESO_SVI.dta"
 local have 0
 
 foreach y in 2023 2024 {
-    * Patient: age 15 to 44, gender not recorded as male, race and ethnicity
+    * Patient: age 15 to 44, recorded gender female, race and ethnicity
     use pcrid age_yrs age_days gender ethnicity race_amin_ak race_asian race_black ///
         race_hispanic race_hipacisland race_white using "$data/`y'_ESO_Patient.dta", clear
     isid pcrid
     gen double age = age_yrs
     replace age = floor(age_days / 365.25) if missing(age)
-    keep if inrange(age, 15, 44) & gender != "male"
+    keep if inrange(age, 15, 44) & lower(strtrim(gender)) == "female"
+    gen byte female = 1
     egen byte n_races = rowtotal(race_black race_white race_asian race_amin_ak race_hipacisland)
     gen byte hisp = (ethnicity == "hispanic or latino" | race_hispanic == 1)
     gen byte race5 = 5
@@ -60,13 +61,13 @@ foreach y in 2023 2024 {
     replace race5 = 2 if hisp
     replace race5 = 3 if !hisp & (n_races >= 2 | (n_races == 1 & (race_asian == 1 | race_amin_ak == 1 | race_hipacisland == 1)))
     replace race5 = 4 if !hisp & n_races == 1 & race_white == 1
-    keep pcrid age race5
+    keep pcrid age race5 female
     save `pat', replace
     keep pcrid
     save `key', replace
 
     * Pregnancy field, primary and secondary impressions
-    readkeep using "$data/`y'_ESO_Narrative.dta", key(`key') variables(pcrid primaryimpression medical_trauma pregnancy)
+    readkeep using "$data/`y'_ESO_Narrative.dta", key(`key') variables(pcrid primaryimpression chiefcomplaintsystem medical_trauma pregnancy)
     save `nar', replace
     readkeep using "$data/`y'_ESO_Narrative_SecondaryImpressions.dta", key(`key') variables(pcrid secondaryimpression)
     merge 1:1 pcrid using `nar', nogenerate
@@ -85,7 +86,7 @@ foreach y in 2023 2024 {
     * Incident
     readkeep using "$data/`y'_ESO_Incident_v3.dta", key(`key') ///
         variables(pcrid agencyid runtype unitdisposition disposition crewdisposition transportdisposition ///
-        transportmethod emdcomplaint depart_scene_time at_destination_time loadedmileage unitlevelofcare)
+        transportmethod emdcomplaint dispatched_time on_scene_time depart_scene_time at_destination_time loadedmileage unitlevelofcare)
     merge 1:1 pcrid using `nar', keep(match) nogenerate
     save `inc', replace
     keep pcrid
@@ -142,7 +143,11 @@ drop dup
 gen byte treat = pregnancy == "yes, confirmed greater than 20 weeks" | impA | impB
 gen byte signal = strpos(pregnancy, "yes") == 1 | pregnancy == "possible, unconfirmed" ///
     | impA | impB | impO | emdcomplaint == "pregnancy/childbirth"
-keep if treat | (!signal & pregnancy == "no")
+* Pool for sensitivity analyses: comparison records with no indication of pregnancy,
+* whether or not the pregnancy field reads "no". main marks the primary definition.
+gen byte cmp_strict = (!signal & pregnancy == "no")
+keep if treat | !signal
+gen byte main = treat | cmp_strict
 
 gen byte age_group = 1 + (age >= 20) + (age >= 30) + (age >= 40)
 gen byte ruca3 = cond(inrange(ruca1, 1, 3), 1, cond(inrange(ruca1, 4, 6), 2, cond(inrange(ruca1, 7, 10), 3, .)))
@@ -194,26 +199,36 @@ foreach k in 1 2 {
 }
 gen byte f7 = f6 & !routed
 
+* Behavioral health complaints and response time (sensitivity and descriptive analyses)
+gen byte psych = lower(strtrim(chiefcomplaintsystem)) == "behavioral/psychiatric"
+foreach k in 1 2 {
+    foreach w in psych suicid behavioral anxiety schizo bipolar "panic" delusion hallucinat {
+        replace psych = 1 if strpos(i`k', "`w'") > 0
+    }
+}
+gen double t_response = (on_scene_time - dispatched_time) / 60000
+replace t_response = . if !inrange(t_response, 0, 120)
+
 * Records remaining after each step
 postfile pf byte step str100 criterion double (pregnant comparison) using "$v2/work/flow.dta", replace
-local s0 "Patients aged 15 to 44 y, gender not recorded as male, linked to the incident table"
+local s0 "Female patients aged 15 to 44 y, linked to the incident table"
 local s1 "9-1-1 response"
 local s2 "Patient contact"
 local s3 "Transported by the documenting unit"
 local s4 "Ground transport by the primary crew"
-local s5 "Valid loaded distance and transport interval"
+local s5 "Valid transport distance and transport time"
 local s6 "Rurality and census region of the scene recorded"
 local s7 "Not trauma, obstetric trauma, or specialty-routed impression"
 forvalues k = 0/7 {
-    quietly count if f`k' & treat == 1
+    quietly count if f`k' & treat == 1 & main
     local a = r(N)
-    quietly count if f`k' & treat == 0
+    quietly count if f`k' & treat == 0 & main
     post pf (`k') ("`s`k''") (`a') (r(N))
 }
 
 * Transports with and without valid outcome data (step 5)
 preserve
-keep if f4
+keep if f4 & main
 gen byte excluded = !f5
 gen byte bad_miles = missing(miles)
 gen byte bad_time = missing(t_transport)
@@ -263,20 +278,32 @@ label var rpl_theme4 "Housing type and transportation"
 
 * Agency x rurality x year strata with pregnant and comparison transports
 egen long cell = group(agency_n ruca3 year)
-bysort cell: egen long n1 = total(treat == 1)
-bysort cell: egen long n0 = total(treat == 0)
-keep if n1 > 0 & n0 > 0
-quietly count if treat == 1
+bysort cell: egen long n1 = total(treat == 1 & main)
+bysort cell: egen long n0 = total(treat == 0 & main)
+replace main = main & n1 > 0 & n0 > 0
+quietly count if treat == 1 & main
 local a = r(N)
-quietly count if treat == 0
+quietly count if treat == 0 & main
 post pf (8) ("In agency, rurality, and year strata with both groups (analytic sample)") (`a') (r(N))
 postclose pf
 
 * Labor impression, primary or secondary
 local LAB `""pregnancy with contractions", "labor and delivery, uncomplicated", "labor and delivery complications", "preterm labor without delivery", "preterm labor with preterm delivery", "encounter for full-term uncomplicated delivery""'
 gen byte labor = (inlist(i1, `LAB') | inlist(i2, `LAB')) if treat == 1
+* Pregnant subtype: labor, other obstetric emergency (group A or B), pregnancy over 20 weeks with another impression
+gen byte subtype = cond(labor == 1, 1, cond(impA | impB, 2, 3)) if treat == 1
+label define lsub 1 "Labor impression" 2 "Other obstetric emergency" 3 "Over 20 weeks, other impression"
+label values subtype lsub
+* Impressions flagged as behavioral health, for review
+preserve
+keep if psych & main & treat == 0
+contract i1
+gsort -_freq
+export delimited using "$v2/work/psych_impressions.csv", replace
+restore
 
-keep pcrid year agency_n cell treat age age_group race5 ruca3 mcd4 mcd3 region_n ///
+keep pcrid year agencyid agency_n cell treat main cmp_strict female psych subtype t_response ///
+    age age_group race5 ruca3 mcd4 mcd3 region_n ///
     rpl_themes rpl_theme1 rpl_theme2 rpl_theme3 rpl_theme4 svi_q_m miles t_transport ///
     labor crew depart_scene_time at_destination_time
 
@@ -314,6 +341,11 @@ label var deliv_scene "Delivery by the crew before departure from scene"
 label var deliv_before "Delivery before the ambulance arrived, none by the crew"
 drop d_crew d_prior t_deliv depart_scene_time at_destination_time
 compress
+save "$v2/work/pool.dta", replace
+
+* Primary analytic sample
+keep if main
+drop main cmp_strict female psych subtype t_response agencyid
 save "$v2/work/analytic.dta", replace
 
 log close

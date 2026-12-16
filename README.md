@@ -1,6 +1,6 @@
 # Maternity Care Deserts and the Ambulance Journey of Pregnant Patients in the United States
 
-Stata code for the analyses reported in the article of the same title (Muñoz-Carrillo JM, Crowe RP, Contreras-Loya D), submitted to *JAMA Health Forum*.
+Stata code for the analyses reported in the article of the same title (Muñoz-Carrillo JM, Crowe RP, Contreras-Loya D).
 
 ## Data
 
@@ -15,21 +15,24 @@ The study uses the 2023 and 2024 ESO Data Collaborative research data sets, whic
 
 | File | Content |
 |---|---|
-| `1_sample.do` | Builds the analytic file of pregnant and comparison transports and the sample flow (`work/analytic.dta`, `work/flow.dta`, `work/excluded.dta`). |
-| `2_analysis.do` | Poisson pseudo-maximum likelihood models of transport distance and time, adjusted mean excess, tests of product terms, and Poisson models of delivery outcomes. |
-| `3_tables.do` | Tables 1 to 4 of the article and eTables 1 to 7 of the supplement, one Excel file per table in `results/`. |
+| `1_sample.do` | Builds the analytic file of pregnant and comparison transports and the sample flow (`work/pool.dta`, `work/analytic.dta`, `work/flow.dta`, `work/excluded.dta`). |
+| `2_analysis.do` | Poisson pseudo-maximum likelihood models of transport distance and time with agency × rurality × year strata, adjusted mean additional distance and time, rurality-standardized access contrasts, linear models, wild cluster bootstrap by agency, delivery outcomes, and response times. |
+| `3_robustness.do` | Sensitivity analyses, agencies serving more than one access category, additional transport hours, documented reason for the choice of destination, inference by census division, delivery checks, and additional deliveries in absolute numbers (`results/robust/`). |
+| `4_tables.do` | Tables, figure, and supplementary eTables, written to one Word document (`results/Tables.docx`). |
+| `run_all.do` | Runs the four do-files in sequence. |
 
 ## How to run
 
-1. Set the project folder in the `global` line at the top of each do-file.
-2. Run `1_sample.do`, then `2_analysis.do`, then `3_tables.do`.
+1. Set the project folder in the `global` line at the top of each do-file and of `run_all.do`.
+2. Run `run_all.do`, or run `1_sample.do`, `2_analysis.do`, `3_robustness.do`, and `4_tables.do` in that order.
 
 ## Software
 
-Stata 16 or later (the analyses were run in StataNow 19.5 SE). `2_analysis.do` requires `ppmlhdfe`, `reghdfe`, and `ftools` from SSC:
+Stata 16 or later (the analyses were run in StataNow 19.5 SE). The analyses require `ftools`, `reghdfe`, `ppmlhdfe`, and `boottest` from SSC:
 
 ```
 ssc install ftools
 ssc install reghdfe
 ssc install ppmlhdfe
+ssc install boottest
 ```
